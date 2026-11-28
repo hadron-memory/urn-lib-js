@@ -31,6 +31,7 @@
 import { UrnParseError } from './errors.js';
 import { CANONICAL_SCHEME } from './scheme.js';
 import { validateAtomShape } from './slug.js';
+import { federationSuffixFailure } from './federation.js';
 
 /**
  * The v2 type registry (SEEDED here; finalized in the spec rewrite, #698).
@@ -161,9 +162,25 @@ function validateAiConfArity(input: string, root: string, segments: string[]): v
  * Parse a STRICT grammar-v2 flat URN. Rejects the v1 constructs — the `::`
  * hierarchy separator and the `@`/`user:` root sigil — which continue to go
  * through the v1 `parseUrn` during the transition. Enforces the #696 per-entity
- * arity and the `#data` fragment rules. Throws `UrnParseError`.
+ * arity and the `#data` fragment rules. A complete v2 URN followed by
+ * `@<instance>` is refused as `federation-not-supported` (#27). Throws `UrnParseError`.
  */
 export function parseUrnV2(input: string): ParsedUrnV2 {
+  try {
+    return parseUrnV2Strict(input);
+  } catch (err) {
+    // A complete flat-v2 URN followed by `@<instance>` gets the typed federation
+    // refusal instead of the charset error its `@` would raise (#27).
+    if (err instanceof UrnParseError) {
+      const federationErr = federationSuffixFailure(input, parseUrnV2Strict);
+      if (federationErr) throw federationErr;
+    }
+    throw err;
+  }
+}
+
+/** The strict v2 grammar itself; `parseUrnV2` adds the federation refusal around it. */
+function parseUrnV2Strict(input: string): ParsedUrnV2 {
   // Split off an optional trailing `#<fragment>` first (v2 node-data, #696).
   let fragment: string | undefined;
   let core = input;

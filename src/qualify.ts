@@ -5,6 +5,7 @@
 import { UrnParseError } from './errors.js';
 import { hasSchemePrefix } from './scheme.js';
 import { V2_FRAGMENTS, FRAGMENT_PARENT_TYPES } from './v2.js';
+import { parseUrn } from './parser.js';
 
 export type ExpectedUrnType =
   | 'org' | 'memory' | 'agent' | 'app' | 'node' | 'edge' | 'user' | 'secret';
@@ -49,12 +50,36 @@ export class UrnNotQualifiedError extends Error {
     const fixHint = expectedType
       ? `Expected a ${expectedType} URN with at least ${MIN_SEGMENTS_HINT[expectedType]}.`
       : 'Use the canonical form "<org>::<memory>[::path]" — org and memory slugs are mandatory at the API boundary.';
-    super(`URN "${offendingValue}" is not fully qualified. ${fixHint}`);
+    // A federated `<urn>@<instance>` (#27) is not a qualification gap: say what it is.
+    super(cause?.reason === 'federation-not-supported'
+      ? cause.message
+      : `URN "${offendingValue}" is not fully qualified. ${fixHint}`);
     this.name = 'UrnNotQualifiedError';
     this.offendingValue = offendingValue;
     this.expectedType = expectedType;
     this.parseCause = cause;
   }
+}
+
+/**
+ * The `federation-not-supported` refusal `parseUrn` gives `input`, or null. Only
+ * `parseUrn`'s own verdict counts, so an input `parseUrn` accepts, or refuses
+ * for any other reason, keeps exactly the qualification answer it had before.
+ * A bare input (no `hrn:`/`urn:` prefix, which this gate accepts) is judged as
+ * the expected type: `<root>::<mem>::<loc>@other.example` for a node is
+ * `hrn:node:<root>::<mem>::<loc>@other.example`.
+ */
+function federationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
+  if (!input.includes('@')) return null;
+  const candidate = hasSchemePrefix(input) ? input : `hrn:${expectedType}:${input}`;
+  try {
+    parseUrn(candidate);
+  } catch (err) {
+    if (!(err instanceof UrnParseError)) throw err;
+    if (err.reason !== 'federation-not-supported') return null;
+    return candidate === input ? err : new UrnParseError(input, err.reason, err.offendingSegment);
+  }
+  return null;
 }
 
 const QUAL_PREFIX_RE = /^(?:hrn|urn):([a-z][a-z0-9-]*):(.+)$/;
@@ -68,6 +93,13 @@ const TRIPLE_COLON_RE = /:{3,}/;
  * inputs before invoking this.
  */
 export function assertFullyQualifiedUrn(input: string, expectedType: ExpectedUrnType): void {
+  // `<urn>@<instance>` (#27): the shape check below never looks at the atom
+  // charset, so on its own it would pass a federated URN as local (and the
+  // decomposers would report `loc@other.example` as the loc). Refuse it here,
+  // with the federation refusal as `parseCause`, before any shape rule.
+  const federation = federationRefusal(input, expectedType);
+  if (federation) throw new UrnNotQualifiedError(input, federation, expectedType);
+
   let path = input;
   let prefixType: string | null = null;
   const prefixMatch = input.match(QUAL_PREFIX_RE);

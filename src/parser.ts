@@ -9,6 +9,7 @@ import {
 } from './registry.js';
 import { validateAtomShape } from './slug.js';
 import { parseUrnV2 } from './v2.js';
+import { federationSuffixFailure } from './federation.js';
 
 export interface ParsedUrn {
   type: CanonicalUrnType;
@@ -330,6 +331,9 @@ function tryParseFlatV2(input: string): ParsedUrn | null {
  * grammar-v2 URN (single-colon, pool-rooted, `mem` type word — #697) is
  * delegated to `parseUrnV2` and mapped into the `ParsedUrn` shape. v1-accepted
  * inputs keep their exact v1 result, so no existing behavior changes.
+ *
+ * A rejected input that is a complete URN (either grammar) followed by
+ * `@<instance>` is refused as `federation-not-supported` (#27), never parsed.
  */
 export function parseUrn(input: string): ParsedUrn {
   try {
@@ -338,6 +342,10 @@ export function parseUrn(input: string): ParsedUrn {
     if (err instanceof UrnParseError) {
       const v2 = tryParseFlatV2(input);
       if (v2) return v2;
+      // Before the fragment check: in `<urn>#data@<instance>` the fragment is
+      // part of the URN, and the suffix is what is wrong with it (#27).
+      const federationErr = federationSuffixFailure(input, parseUrn);
+      if (federationErr) throw federationErr;
       const fragmentErr = fragmentOnlyFailure(input);
       if (fragmentErr) throw fragmentErr;
     }
