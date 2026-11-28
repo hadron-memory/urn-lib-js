@@ -267,6 +267,33 @@ under the ordinary rule, so one ending in `-` or `_` is refused. Build with
 `composeUrnV2('aiconf', root, ...parts)`. The lib checks shape only: whether the
 kind matches the config's real owner is resolution (hadron-server#3857).
 
+## Federation: `<urn>@<instance>` is refused (reserved, not built)
+
+`@` is reserved as the cross-server delimiter (`cor:urn:010:02`): `<urn>@<instance>`
+names an entity on an off-federation server. Resolving it is later work, so a
+complete URN followed by `@<instance>` is refused with the typed reason
+`federation-not-supported` (offending segment `@<instance>`). It is never parsed
+and the suffix is never stripped back to a local URN:
+
+```ts
+parseUrn('hrn:node:acme.com:mem:loc@other.example');   // reason 'federation-not-supported'
+parseUrnV2('hrn:user:holger@other.example');           // reason 'federation-not-supported'
+parseUrn('hrn:mem:a@b:slug');                          // 'unknown-type', as before
+parseUrnV2('hrn:secret:acme.com:app:ops:ke@y');        // 'invalid-charset', as before
+```
+
+The URN is the text before the **last** `@` (a v1 URN may carry an `@<handle>`
+owner), judged by the same function: `parseUrn` takes either grammar,
+`parseUrnV2` and its typed parsers take flat v2 only. The instance must be a
+dotted hostname (two or more labels of letters, digits and inner hyphens).
+Anything else keeps the reason it had before, and no accepted input changes.
+
+**Not covered:** `assertFullyQualifiedUrn`, `splitNodeUrn` and `splitEdgeUrn`
+check shape only, not the atom charset, so they still pass
+`hrn:node:acme.com:mem:loc@other.example` and report `loc@other.example` as the
+loc, as they did before. Parse with `parseUrn` first when an input may carry a
+suffix.
+
 ## License
 
 MIT © Baragaun, Inc.
