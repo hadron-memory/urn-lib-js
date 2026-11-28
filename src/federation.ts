@@ -38,8 +38,10 @@ export function federationSuffixFailure(input: string, parse: (core: string) => 
   if (!INSTANCE_RE.test(instance)) return null;
   try {
     parse(input.slice(0, at));
-  } catch {
-    return null;
+  } catch (err) {
+    // Only a parse refusal means "not a URN"; anything else is a defect, so it propagates.
+    if (err instanceof UrnParseError) return null;
+    throw err;
   }
   return new UrnParseError(input, 'federation-not-supported', `@${instance}`);
 }

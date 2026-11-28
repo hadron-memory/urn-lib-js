@@ -288,11 +288,21 @@ owner), judged by the same function: `parseUrn` takes either grammar,
 dotted hostname (two or more labels of letters, digits and inner hyphens).
 Anything else keeps the reason it had before, and no accepted input changes.
 
-**Not covered:** `assertFullyQualifiedUrn`, `splitNodeUrn` and `splitEdgeUrn`
-check shape only, not the atom charset, so they still pass
-`hrn:node:acme.com:mem:loc@other.example` and report `loc@other.example` as the
-loc, as they did before. Parse with `parseUrn` first when an input may carry a
-suffix.
+The boundary gate refuses the same inputs. `assertFullyQualifiedUrn`, and
+`splitNodeUrn` / `splitEdgeUrn` (which call it), throw `UrnNotQualifiedError`
+whose `parseCause` is the `federation-not-supported` refusal, so a gate never
+passes a federated URN as local and a decomposer never reports
+`loc@other.example` as a loc. A bare input (no `hrn:` prefix) is judged as the
+expected type. Only `parseUrn`'s own federation verdict counts there, so every
+other input keeps the qualification answer it had before:
+
+```ts
+assertFullyQualifiedUrn('hrn:node:acme.com:mem:loc@other.example', 'node');
+// UrnNotQualifiedError, parseCause.reason 'federation-not-supported'
+```
+
+`parseDisplayUrn` renders a chip and validates nothing: it shows a federated
+input as given, suffix intact (never stripped).
 
 ## License
 

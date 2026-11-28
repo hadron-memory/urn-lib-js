@@ -16,6 +16,8 @@ type Case = {
   throws?: string;
   offendingSegment?: string;
   throwsQualified?: boolean;
+  /** With throwsQualified: the reason of the error's `parseCause` (#27). */
+  parseCause?: string;
   throwsAny?: boolean;
 };
 
@@ -96,6 +98,9 @@ describe('conformance corpus (v1 parity)', () => {
           throw new Error('expected UrnNotQualifiedError, but no error was thrown');
         } catch (err) {
           expect(err, 'thrown value should be a UrnNotQualifiedError').toBeInstanceOf(UrnNotQualifiedError);
+          if (c.parseCause !== undefined) {
+            expect((err as UrnNotQualifiedError).parseCause?.reason).toBe(c.parseCause);
+          }
         }
         return;
       }
