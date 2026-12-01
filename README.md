@@ -317,7 +317,8 @@ A release is a pushed tag; nothing is published by hand and no npm token exists.
    (`scripts/release-guard.sh`), then runs `npm ci`, `npm run typecheck` and `npm test` and packs
    the tarball. Its `publish` job, the only one with `id-token: write`, runs no repository code:
    it publishes that tarball with `npm publish --ignore-scripts`, authenticating to npm with
-   GitHub's OIDC identity (trusted publishing).
+   GitHub's OIDC identity (trusted publishing). If two tags run out of order, an older version is
+   published under the dist-tag `older-than-latest` so `latest` stays on the newest.
 4. Check the result with `npm view @hadron-memory/urn-lib-js version`.
 
 The workflow file must stay named `publish.yml`: npm's Trusted Publisher configuration
@@ -328,8 +329,9 @@ can push a `v*` tag to this repository triggers a publish. Whether to restrict `
 with a repository ruleset is the package owner's call, to make before configuring npm. The
 workflow that runs is the one in the tagged commit, so the guard stops a mistaken tag but not a
 person who may push a tag to a commit that edits the workflow; a ruleset on `v*` tags, and
-optionally a protected GitHub environment named in npm's Trusted Publisher configuration, are what
-close that, and both are the owner's to set.
+optionally protection rules on the `npm-publish` GitHub environment the publish job already uses
+(named in npm's Trusted Publisher configuration if wanted), are what close that, and both are the
+owner's to set.
 
 ## License
 

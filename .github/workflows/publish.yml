@@ -50,6 +50,11 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # A named environment lets the owner add protection rules (required
+    # reviewers, tag restrictions) and, if wanted, name it in npm's Trusted
+    # Publisher configuration. It is created unprotected on first use and is
+    # not required by npm unless the owner sets it there.
+    environment: npm-publish
     # One group per tag: a run for another tag can neither wait behind nor
     # replace this one (a shared group keeps only one pending run and would
     # drop a queued release).
@@ -65,10 +70,24 @@ jobs:
           node-version: '22.14.0'
       # Trusted publishing needs npm >= 11.5.1; Node 22.14 ships npm 10.
       - name: Install npm 11
-        run: npm install -g npm@11.21.3
+        run: npm install -g --ignore-scripts npm@11.21.3
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package
           path: pkg
+      # Tags can be pushed close together and their runs finish in any order.
+      # npm refuses a version lower than the registry's `latest` unless it is
+      # given a dist-tag, which would leave that tagged release unpublished. An
+      # older version is therefore published under its own dist-tag and
+      # `latest` stays on the newest.
       - name: Publish
-        run: npm publish --ignore-scripts pkg/*.tgz
+        run: |
+          set -euo pipefail
+          tgz=$(ls pkg/*.tgz)
+          version=$(tar -xzOf "$tgz" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+          latest=$(npm view @hadron-memory/urn-lib-js dist-tags.latest 2>/dev/null || true)
+          tag_args=()
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n1)" != "$version" ]; then
+            tag_args=(--tag older-than-latest)
+          fi
+          npm publish --ignore-scripts "${tag_args[@]}" "$tgz"
