@@ -1,0 +1,44 @@
+# Publishes @hadron-memory/urn-lib-js to npm with trusted publishing (OIDC):
+# no npm token and no one-time code. The filename is load-bearing: npm matches
+# the Trusted Publisher configuration on `publish.yml` and does not check it
+# when it is saved. Do not rename it without changing the npm configuration.
+name: publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.14.0'
+      # Trusted publishing needs npm >= 11.5.1; Node 22.14 ships npm 10.
+      - name: Install npm 11
+        run: npm install -g npm@11.21.3
+      - name: Fetch main
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+      - name: Release guard (tag = v + package.json version, commit on main)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/release-guard.sh "$TAG"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Publish
+        run: npm publish

@@ -304,6 +304,26 @@ assertFullyQualifiedUrn('hrn:node:acme.com:mem:loc@other.example', 'node');
 `parseDisplayUrn` renders a chip and validates nothing: it shows a federated
 input as given, suffix intact (never stripped).
 
+## Releasing
+
+A release is a pushed tag; nothing is published by hand and no npm token exists.
+
+1. Set `version` in `package.json` (for example `0.0.27`) and merge it to `main`.
+2. Tag that commit on `main` as `v` + the version and push the tag:
+   `git tag v0.0.27 && git push origin v0.0.27`.
+3. `.github/workflows/publish.yml` runs. It refuses (before publishing) unless the tag is exactly
+   `v` + the `package.json` version and the tagged commit is on `main`
+   (`scripts/release-guard.sh`). Then it runs `npm ci`, `npm run typecheck`, `npm test` and
+   `npm publish`, authenticating to npm with GitHub's OIDC identity (trusted publishing).
+4. Check the result with `npm view @hadron-memory/urn-lib-js version`.
+
+The workflow file must stay named `publish.yml`: npm's Trusted Publisher configuration
+(organization `hadron-memory`, repository `urn-lib-js`, workflow `publish.yml`) matches on it.
+
+**Owner decision, not part of the build:** once the trusted publisher is configured, anyone who
+can push a `v*` tag to this repository triggers a publish. Whether to restrict `v*` tag creation
+with a repository ruleset is the package owner's call, to make before configuring npm.
+
 ## License
 
 MIT © Baragaun, Inc.
