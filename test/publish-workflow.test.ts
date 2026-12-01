@@ -107,6 +107,20 @@ describe('publish workflow', () => {
     expect(text).not.toMatch(/continue-on-error/);
   });
 
+  it('publish runs only the four allowed steps and never checks out the repository', () => {
+    const uses = job('publish')
+      .filter((l) => /^\s*-?\s*uses:/.test(l))
+      .map((l) => l.replace(/^\s*-?\s*uses:\s*/, '').replace(/@.*$/, ''));
+    expect(uses).toEqual(['actions/setup-node', 'actions/download-artifact']);
+    const runs = job('publish').filter((l) => /^ {6}- name:/.test(l) || /^ {8}run:/.test(l));
+    expect(runs.map((l) => l.trim())).toEqual([
+      '- name: Install npm 11',
+      'run: npm install -g --ignore-scripts npm@11.21.3',
+      '- name: Publish',
+      'run: |',
+    ]);
+  });
+
   describe('the publish step handles out-of-order tags', () => {
     const stepBody = (): string => {
       const at = lines.findIndex((l) => l.includes('- name: Publish'));
@@ -118,7 +132,14 @@ describe('publish workflow', () => {
       }
       return out.join('\n');
     };
-    const run = (version: string, latest: string | null): string => {
+    // A fake npm that behaves like the real one where it matters: a tarball
+    // argument without ./ or / is a Git shorthand (exit 128); a publish with no
+    // --tag is refused when the registry's latest is newer; `view` fails when
+    // the registry has no latest or is unreachable.
+    const run = (
+      version: string,
+      reg: { latest: string | null; unreachable?: boolean; rejectAll?: boolean },
+    ): { status: number | null; log: string } => {
       const dir = mkdtempSync(join(tmpdir(), 'publish-step-'));
       mkdirSync(join(dir, 'bin'));
       mkdirSync(join(dir, 'pkg'));
@@ -128,8 +149,16 @@ describe('publish workflow', () => {
       writeFileSync(
         join(dir, 'bin', 'npm'),
         `#!/usr/bin/env bash
-if [ "$1" = view ]; then ${latest === null ? 'exit 1' : `echo ${latest}`}; exit 0; fi
+if [ "$1" = view ]; then
+  ${reg.unreachable || reg.latest === null ? 'exit 1' : `echo ${reg.latest}`}
+  exit 0
+fi
 echo "$@" >> "${dir}/publish.log"
+last="\${@: -1}"
+case "$last" in ./*|/*) ;; *) exit 128;; esac
+${reg.rejectAll ? 'exit 1' : ''}
+case "$*" in *--tag*) exit 0;; esac
+${reg.latest === null ? 'exit 0' : `[ "$(printf '%s\\n%s\\n' "${reg.latest}" "${version}" | sort -V | tail -n1)" = "${version}" ] && exit 0; exit 1`}
 `,
       );
       chmodSync(join(dir, 'bin', 'npm'), 0o755);
@@ -138,22 +167,42 @@ echo "$@" >> "${dir}/publish.log"
         encoding: 'utf8',
         env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` },
       });
-      expect(r.status).toBe(0);
-      return readFileSync(join(dir, 'publish.log'), 'utf8').trim();
+      const log = existsSync(join(dir, 'publish.log')) ? readFileSync(join(dir, 'publish.log'), 'utf8').trim() : '';
+      return { status: r.status, log };
     };
 
-    it('publishes a newer version as latest', () => {
-      expect(run('0.0.27', '0.0.26')).toBe('publish --ignore-scripts pkg/x.tgz');
+    it('publishes a newer version as latest, once, with a ./ path', () => {
+      const r = run('0.0.27', { latest: '0.0.26' });
+      expect(r.status).toBe(0);
+      expect(r.log).toBe('publish --ignore-scripts ./pkg/x.tgz');
     });
     it('publishes the first version as latest', () => {
-      expect(run('0.0.1', null)).toBe('publish --ignore-scripts pkg/x.tgz');
+      const r = run('0.0.1', { latest: null });
+      expect(r.status).toBe(0);
+      expect(r.log).toBe('publish --ignore-scripts ./pkg/x.tgz');
     });
-    it('gives an older version its own dist-tag instead of failing', () => {
-      expect(run('0.0.26', '0.0.27')).toBe('publish --ignore-scripts --tag older-than-latest pkg/x.tgz');
+    it('retries an older version under its own dist-tag after npm refuses it', () => {
+      const r = run('0.0.26', { latest: '0.0.27' });
+      expect(r.status).toBe(0);
+      expect(r.log.split('\n')).toEqual([
+        'publish --ignore-scripts ./pkg/x.tgz',
+        'publish --ignore-scripts --tag older-than-latest ./pkg/x.tgz',
+      ]);
     });
     it('compares versions numerically, not as text', () => {
-      expect(run('0.0.9', '0.0.10')).toMatch(/--tag older-than-latest/);
-      expect(run('0.0.10', '0.0.9')).not.toMatch(/--tag/);
+      expect(run('0.0.9', { latest: '0.0.10' }).log).toMatch(/--tag older-than-latest/);
+      expect(run('0.0.10', { latest: '0.0.9' }).log).not.toMatch(/--tag/);
+    });
+    it('fails, without retrying, when the publish fails for a version that is not older', () => {
+      // 0.0.26 is newer than latest 0.0.1, so a refusal is not the out-of-order case.
+      const r = run('0.0.26', { latest: '0.0.1', rejectAll: true });
+      expect(r.status).not.toBe(0);
+      expect(r.log).toBe('publish --ignore-scripts ./pkg/x.tgz');
+    });
+    it('fails loudly when the registry cannot be read after a failed publish', () => {
+      const r = run('0.0.26', { latest: '0.0.27', unreachable: true });
+      expect(r.status).not.toBe(0);
+      expect(r.log).not.toMatch(/--tag/);
     });
   });
 
