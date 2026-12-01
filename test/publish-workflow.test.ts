@@ -2,8 +2,10 @@
 // (urn-lib-js#54, conditions 2 and 4 of the gate). Text-level on purpose: no
 // YAML dependency. Comments are stripped first, so a commented-out command or
 // a rule that only appears in a comment cannot satisfy a check.
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const path = resolve(__dirname, '..', '.github', 'workflows', 'publish.yml');
@@ -93,12 +95,66 @@ describe('publish workflow', () => {
     want.forEach((re, i) => expect(steps[i]).toMatch(re));
   });
 
-  it('publish needs verify and publishes the packed tarball with scripts off', () => {
+  it('publish needs verify, installs npm with scripts off, and runs in a named environment', () => {
     const publish = job('publish').join('\n');
     expect(publish).toMatch(/needs: verify/);
-    expect(publish).toMatch(/npm publish --ignore-scripts \S*\.tgz/);
-    expect(publish).not.toMatch(/\bif:/);
-    expect(publish).not.toMatch(/continue-on-error/);
+    expect(publish).toMatch(/npm install -g --ignore-scripts npm@\d+\.\d+\.\d+/);
+    expect(publish).toMatch(/environment: npm-publish/);
+  });
+
+  it('nothing anywhere can skip or tolerate a failed step', () => {
+    expect(text).not.toMatch(/\bif:/);
+    expect(text).not.toMatch(/continue-on-error/);
+  });
+
+  describe('the publish step handles out-of-order tags', () => {
+    const stepBody = (): string => {
+      const at = lines.findIndex((l) => l.includes('- name: Publish'));
+      expect(at).toBeGreaterThan(0);
+      const out: string[] = [];
+      for (const l of lines.slice(at + 2)) {
+        if (!/^ {10}/.test(l)) break;
+        out.push(l.slice(10));
+      }
+      return out.join('\n');
+    };
+    const run = (version: string, latest: string | null): string => {
+      const dir = mkdtempSync(join(tmpdir(), 'publish-step-'));
+      mkdirSync(join(dir, 'bin'));
+      mkdirSync(join(dir, 'pkg'));
+      mkdirSync(join(dir, 'src', 'package'), { recursive: true });
+      writeFileSync(join(dir, 'src', 'package', 'package.json'), JSON.stringify({ version }));
+      spawnSync('tar', ['-czf', join(dir, 'pkg', 'x.tgz'), '-C', join(dir, 'src'), 'package']);
+      writeFileSync(
+        join(dir, 'bin', 'npm'),
+        `#!/usr/bin/env bash
+if [ "$1" = view ]; then ${latest === null ? 'exit 1' : `echo ${latest}`}; exit 0; fi
+echo "$@" >> "${dir}/publish.log"
+`,
+      );
+      chmodSync(join(dir, 'bin', 'npm'), 0o755);
+      const r = spawnSync('bash', ['-c', stepBody()], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` },
+      });
+      expect(r.status).toBe(0);
+      return readFileSync(join(dir, 'publish.log'), 'utf8').trim();
+    };
+
+    it('publishes a newer version as latest', () => {
+      expect(run('0.0.27', '0.0.26')).toBe('publish --ignore-scripts pkg/x.tgz');
+    });
+    it('publishes the first version as latest', () => {
+      expect(run('0.0.1', null)).toBe('publish --ignore-scripts pkg/x.tgz');
+    });
+    it('gives an older version its own dist-tag instead of failing', () => {
+      expect(run('0.0.26', '0.0.27')).toBe('publish --ignore-scripts --tag older-than-latest pkg/x.tgz');
+    });
+    it('compares versions numerically, not as text', () => {
+      expect(run('0.0.9', '0.0.10')).toMatch(/--tag older-than-latest/);
+      expect(run('0.0.10', '0.0.9')).not.toMatch(/--tag/);
+    });
   });
 
   it('verifies the tag against fetched history of origin/main, not the checkout alone', () => {
