@@ -59,6 +59,16 @@ const push = (): void => {
   git(work, 'push', '-q', '--force', 'origin', 'main', '--tags');
 };
 
+// Like guard(), but lets a case choose which commit is checked out.
+const guardAt = (tag: string, checkout: string, fetchMain = true): { status: number | null; out: string } => {
+  const clone = join(root, 'ci-at-' + tag + checkout.slice(0, 7));
+  git(root, 'clone', '-q', join(root, 'origin.git'), clone);
+  if (fetchMain) git(clone, 'fetch', '-q', '--tags', 'origin', 'main');
+  git(clone, 'checkout', '-q', '--detach', checkout);
+  const r = spawnSync('bash', [script, tag], { cwd: clone, encoding: 'utf8' });
+  return { status: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+};
+
 describe('release guard', () => {
   it('passes an annotated tag equal to v + version on main', () => {
     commit('1.2.3', 'release');
@@ -101,6 +111,45 @@ describe('release guard', () => {
     git(work, 'tag', 'v1.2.3-rc.1');
     push();
     expect(guard('v1.2.3-rc.1').status).not.toBe(0);
+  });
+
+  it('passes a tag whose commit is an ancestor of a newer main tip', () => {
+    commit('1.2.3', 'release');
+    git(work, 'tag', 'v1.2.3');
+    commit('1.2.4', 'later work on main');
+    push();
+    expect(guard('v1.2.3').status).toBe(0);
+  });
+
+  it('refuses a version with a leading zero', () => {
+    commit('01.2.3', 'release');
+    git(work, 'tag', 'v01.2.3');
+    push();
+    expect(guard('v01.2.3').status).not.toBe(0);
+  });
+
+  it('refuses when the checkout is not the tagged commit', () => {
+    commit('1.2.3', 'release');
+    git(work, 'tag', 'v1.2.3');
+    commit('1.2.4', 'later');
+    push();
+    const r = guardAt('v1.2.3', 'origin/main');
+    expect(r.status).not.toBe(0);
+    expect(r.out).toMatch(/not the tagged commit/);
+  });
+
+  it('refuses when origin/main was not fetched', () => {
+    const sha = commit('1.2.3', 'release');
+    git(work, 'tag', 'v1.2.3');
+    push();
+    const clone = join(root, 'ci-nofetch');
+    git(root, 'clone', '-q', '--no-checkout', '--single-branch', '--branch', 'main', join(root, 'origin.git'), clone);
+    git(clone, 'fetch', '-q', '--tags', 'origin');
+    git(clone, 'update-ref', '-d', 'refs/remotes/origin/main');
+    git(clone, 'checkout', '-q', '--detach', sha);
+    const r = spawnSync('bash', [script, 'v1.2.3'], { cwd: clone, encoding: 'utf8' });
+    expect(r.status).not.toBe(0);
+    expect(String(r.stderr)).toMatch(/origin\/main is not fetched/);
   });
 
   it('refuses with no tag argument', () => {
