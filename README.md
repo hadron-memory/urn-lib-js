@@ -304,6 +304,35 @@ assertFullyQualifiedUrn('hrn:node:acme.com:mem:loc@other.example', 'node');
 `parseDisplayUrn` renders a chip and validates nothing: it shows a federated
 input as given, suffix intact (never stripped).
 
+## Releasing
+
+A release is a pushed tag; nothing is published by hand and no npm token exists.
+
+1. Set `version` in `package.json` (for example `0.0.27`) and merge it to `main`.
+2. Tag the version-bump commit as `v` + the version, naming its SHA explicitly (a bare `git tag`
+   tags whatever your local `HEAD` is), and push the tag:
+   `git fetch origin main && git tag v0.0.27 <sha of the merged bump on origin/main> && git push origin v0.0.27`.
+3. `.github/workflows/publish.yml` runs. Its `verify` job (no OIDC permission) refuses unless the
+   tag is exactly `v` + the `package.json` version and the tagged commit is on `main`
+   (`scripts/release-guard.sh`), then runs `npm ci`, `npm run typecheck` and `npm test` and packs
+   the tarball. Its `publish` job, the only one with `id-token: write`, runs no repository code:
+   it publishes that tarball with `npm publish --ignore-scripts`, authenticating to npm with
+   GitHub's OIDC identity (trusted publishing). If two tags run out of order and npm refuses the older
+   version, it is published under the dist-tag `older-than-latest` so `latest` stays on the newest.
+4. Check the result with `npm view @hadron-memory/urn-lib-js version`.
+
+The workflow file must stay named `publish.yml`: npm's Trusted Publisher configuration
+(organization `hadron-memory`, repository `urn-lib-js`, workflow `publish.yml`) matches on it.
+
+**Owner decision, not part of the build:** once the trusted publisher is configured, anyone who
+can push a `v*` tag to this repository triggers a publish. Whether to restrict `v*` tag creation
+with a repository ruleset is the package owner's call, to make before configuring npm. The
+workflow that runs is the one in the tagged commit, so the guard stops a mistaken tag but not a
+person who may push a tag to a commit that edits the workflow; a ruleset on `v*` tags, and
+optionally protection rules on the `npm-publish` GitHub environment the publish job already uses
+(named in npm's Trusted Publisher configuration if wanted), are what close that, and both are the
+owner's to set.
+
 ## License
 
 MIT © Baragaun, Inc.
