@@ -76,22 +76,31 @@ jobs:
           name: package
           path: pkg
       # Tags can be pushed close together and their runs finish in any order.
-      # npm refuses a version lower than the registry's `latest` unless it is
-      # given a dist-tag, which would leave that tagged release unpublished. So
-      # the publish is tried plainly first; only if npm refuses it, and the
-      # registry (read after the refusal, when `latest` can only have grown)
-      # shows a newer latest, is it published under its own dist-tag. A failed
-      # read, or a refusal for any other reason, fails the job. The tarball is
-      # given as ./pkg/..., because npm reads a bare pkg/x.tgz as a Git shorthand.
+      # npm refuses a version lower than the HIGHEST version already published
+      # (not merely lower than dist-tags.latest) unless it is given a dist-tag,
+      # which would leave that tagged release unpublished. So the publish is
+      # tried plainly first. If npm refuses it, the published versions are read
+      # (after the refusal, so the list can only have grown) and the version is
+      # republished under its own dist-tag only when it is not published yet and
+      # a higher stable version is. Otherwise, or if the read fails, the job
+      # fails. A refusal for another reason (network, auth) therefore repeats
+      # itself on the retry and fails the job; it can never publish an older
+      # version as `latest`. The tarball is given as ./pkg/..., because npm reads
+      # a bare pkg/x.tgz as a Git shorthand.
       - name: Publish
         run: |
           set -euo pipefail
           tgz=$(ls pkg/*.tgz)
           version=$(tar -xzOf "$tgz" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
           if ! npm publish --ignore-scripts "./$tgz"; then
-            latest=$(npm view @hadron-memory/urn-lib-js dist-tags.latest)
-            if [ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n1)" = "$version" ]; then
-              exit 1
-            fi
+            versions=$(npm view @hadron-memory/urn-lib-js versions --json)
+            node -e '
+              const t = process.argv[1];
+              const all = [].concat(JSON.parse(require("fs").readFileSync(0, "utf8")));
+              const key = (v) => v.split(".").map(Number);
+              const gt = (a, b) => { const x = key(a), y = key(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+              const stable = all.filter((v) => /^\d+\.\d+\.\d+$/.test(v));
+              process.exit(!all.includes(t) && stable.some((v) => gt(v, t)) ? 0 : 1);
+            ' "$version" <<<"$versions" || exit 1
             npm publish --ignore-scripts --tag older-than-latest "./$tgz"
           fi
