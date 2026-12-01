@@ -87,7 +87,7 @@ describe('publish workflow', () => {
       /^npm ci$/,
       /^npm run typecheck$/,
       /^npm test$/,
-      /^npm pack/,
+      /^mkdir -p "\$RUNNER_TEMP\/pkg" && npm pack --pack-destination "\$RUNNER_TEMP\/pkg"$/,
     ];
     expect(steps.length).toBe(want.length);
     want.forEach((re, i) => expect(steps[i]).toMatch(re));
