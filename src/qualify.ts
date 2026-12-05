@@ -54,7 +54,7 @@ export class UrnNotQualifiedError extends Error {
   constructor(offendingValue: string, cause?: UrnParseError, expectedType?: ExpectedUrnType) {
     const fixHint = expectedType
       ? `Expected a ${expectedType} URN with at least ${MIN_SEGMENTS_HINT[expectedType]}.${expectedType === 'org' || expectedType === 'user' ? '' : V1_STILL_ACCEPTED}`
-      : `Use the canonical form "hrn:<type>:<org>:<memory>[:<loc>]" — org and memory slugs are mandatory at the API boundary.${V1_STILL_ACCEPTED}`;
+      : `Use the canonical form "hrn:<type>:<root>[:<segment>...]", for example "hrn:mem:acme.com:mmdata" — the owner root is mandatory at the API boundary.${V1_STILL_ACCEPTED}`;
     // A federated `<urn>@<instance>` (#27) is not a qualification gap: say what it is.
     super(cause?.reason === 'federation-not-supported'
       ? cause.message

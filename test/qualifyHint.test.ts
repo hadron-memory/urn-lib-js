@@ -18,7 +18,7 @@ const CASES: Record<ExpectedUrnType, [string, string]> = {
   user: ['', 'URN "" is not fully qualified. Expected a user URN with at least 1 hierarchy segment (the handle, e.g., "holger").'],
   secret: ['stripe-key', 'URN "stripe-key" is not fully qualified. Expected a secret URN with at least 2 hierarchy segments (owner root:name, e.g., "hrn:secret:acme.com:stripe-key"); an App secret is spelled hrn:secret:<root>:app:<app-slug>:<name>.' + V1_NOTE],
 };
-const FALLBACK = 'URN "x" is not fully qualified. Use the canonical form "hrn:<type>:<org>:<memory>[:<loc>]" — org and memory slugs are mandatory at the API boundary.' + V1_NOTE;
+const FALLBACK = 'URN "x" is not fully qualified. Use the canonical form "hrn:<type>:<root>[:<segment>...]", for example "hrn:mem:acme.com:mmdata" — the owner root is mandatory at the API boundary.' + V1_NOTE;
 
 const messageOf = (input: string, kind?: ExpectedUrnType): string => {
   try {
