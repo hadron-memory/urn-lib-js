@@ -31,6 +31,11 @@ const INSTANCE_RE = new RegExp(`^${LABEL}(?:\\.${LABEL})+$`);
  * changes; `core` is strictly shorter than `input`, so a `parse` that calls back
  * into this check terminates.
  */
+/** Whether the text after an `@` is a dotted hostname, the only suffix that names an instance. */
+export function isInstance(suffix: string): boolean {
+  return INSTANCE_RE.test(suffix);
+}
+
 export function federationSuffixFailure(input: string, parse: (core: string) => unknown): UrnParseError | null {
   const at = input.lastIndexOf('@');
   if (at <= 0) return null;

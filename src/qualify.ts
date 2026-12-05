@@ -6,6 +6,7 @@ import { UrnParseError } from './errors.js';
 import { hasSchemePrefix } from './scheme.js';
 import { V2_FRAGMENTS, FRAGMENT_PARENT_TYPES } from './v2.js';
 import { parseUrn } from './parser.js';
+import { isInstance } from './federation.js';
 
 export type ExpectedUrnType =
   | 'org' | 'memory' | 'agent' | 'app' | 'node' | 'edge' | 'user' | 'secret';
@@ -67,15 +68,13 @@ export class UrnNotQualifiedError extends Error {
 }
 
 /**
- * The `federation-not-supported` refusal `parseUrn` gives `input`, or null. Only
- * `parseUrn`'s own verdict counts, so an input `parseUrn` accepts, or refuses
- * for any other reason, keeps exactly the qualification answer it had before.
+ * The `federation-not-supported` refusal `parseUrn` gives `input`, or null.
  * A bare input (no `hrn:`/`urn:` prefix, which this gate accepts) is judged as
  * the expected type: `<root>::<mem>::<loc>@other.example` for a node is
  * `hrn:node:<root>::<mem>::<loc>@other.example`.
  * A flat bare memory takes the v2 type word `mem`, the only one parseUrn reads flat (urn-lib-go#37).
  */
-function federationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
+function parserFederationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
   if (!input.includes('@')) return null;
   const typeWord = expectedType === 'memory' && !input.includes('::') ? 'mem' : expectedType;
   const candidate = hasSchemePrefix(input) ? input : `hrn:${typeWord}:${input}`;
@@ -87,6 +86,48 @@ function federationRefusal(input: string, expectedType: ExpectedUrnType): UrnPar
     return candidate === input ? err : new UrnParseError(input, err.reason, err.offendingSegment);
   }
   return null;
+}
+
+/**
+ * `parseUrn` refuses some spellings this gate accepts (a two-atom `hrn:memory:`,
+ * a bare `@<handle>` owner), so its verdict alone let `<urn>@<instance>` pass as
+ * local (#60). The rule: refuse when the gate would accept the text before the
+ * last `@`. With stacked suffixes that text is judged the same way, so the answer
+ * is built up from the innermost one. Done in one pass, never by re-entering the
+ * gate: the input is caller-controlled.
+ */
+function suffixFederationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
+  let end = input.length;
+  let first = -1;
+  let last = -1;
+  let count = 0;
+  for (;;) {
+    const at = input.lastIndexOf('@', end - 1);
+    if (at <= 0 || !isInstance(input.slice(at + 1, end))) break;
+    if (count === 0) last = at;
+    first = end;
+    end = at;
+    count++;
+  }
+  if (count === 0) return null;
+  // `accepted` is the gate's answer for the text with no suffix, then with one,
+  // two, ... A suffix adds no `:`, so every suffixed text has the shape of the first.
+  let accepted = hasQualifiedShape(input.slice(0, end), expectedType);
+  if (count > 1) {
+    const suffixedShape = hasQualifiedShape(input.slice(0, first), expectedType);
+    for (let i = 1; i < count; i++) accepted = suffixedShape && !accepted;
+  }
+  return accepted ? new UrnParseError(input, 'federation-not-supported', input.slice(last)) : null;
+}
+
+function hasQualifiedShape(input: string, expectedType: ExpectedUrnType): boolean {
+  try {
+    assertQualifiedShape(input, expectedType);
+    return true;
+  } catch (err) {
+    if (!(err instanceof UrnNotQualifiedError)) throw err;
+    return false;
+  }
 }
 
 const QUAL_PREFIX_RE = /^(?:hrn|urn):([a-z][a-z0-9-]*):(.+)$/;
@@ -104,9 +145,15 @@ export function assertFullyQualifiedUrn(input: string, expectedType: ExpectedUrn
   // charset, so on its own it would pass a federated URN as local (and the
   // decomposers would report `loc@other.example` as the loc). Refuse it here,
   // with the federation refusal as `parseCause`, before any shape rule.
-  const federation = federationRefusal(input, expectedType);
+  const federation = parserFederationRefusal(input, expectedType)
+    ?? suffixFederationRefusal(input, expectedType);
   if (federation) throw new UrnNotQualifiedError(input, federation, expectedType);
 
+  assertQualifiedShape(input, expectedType);
+}
+
+/** The shape rules alone, with no federation check. */
+function assertQualifiedShape(input: string, expectedType: ExpectedUrnType): void {
   let path = input;
   let prefixType: string | null = null;
   const prefixMatch = input.match(QUAL_PREFIX_RE);
