@@ -14,8 +14,8 @@ implementation. It is the canonical copy; `urn-lib-go` vendors a synced copy.
 - `out` — the expected return value (deep-equal). Present for value-returning functions.
 - `throws` — the expected `UrnParseError.reason`. Present for cases that must reject.
 - `offendingSegment`, `throwsQualified`, `parseCause`, `throwsAny`, `onMain` — defined in `_meta.note`
-  (one array entry per corpus version; the first entry is the schema).
-- Neither `out` nor `throws` — a `void` function (e.g. `validate*`) that must **not** throw.
+  (an array: the first entry is the schema, the rest are history notes; a version may have more than one).
+- None of `out`, `throws`, `throwsAny`, `throwsQualified` — a `void` function (e.g. `validate*`) that must **not** throw.
 
 ## Rules
 

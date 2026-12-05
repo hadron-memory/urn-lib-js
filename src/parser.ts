@@ -70,7 +70,7 @@ function rewriteSecretUserRoot(segments: string[]): string[] {
  */
 function validateSecretSegments(input: string, segments: string[]): void {
   if (segments.length > 2) {
-    // One offending segment for one reason: the first part after the root.
+    // One offending segment for one reason: by convention the second path segment, which is not always the surplus one.
     throw new UrnParseError(input, 'invalid-segment-shape', segments[1]);
   }
 }
