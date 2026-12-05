@@ -13,7 +13,9 @@ implementation. It is the canonical copy; `urn-lib-go` vendors a synced copy.
 - `in` — the argument list, spread into the call.
 - `out` — the expected return value (deep-equal). Present for value-returning functions.
 - `throws` — the expected `UrnParseError.reason`. Present for cases that must reject.
-- Neither `out` nor `throws` — a `void` function (e.g. `validate*`) that must **not** throw.
+- `offendingSegment`, `throwsQualified`, `parseCause`, `throwsAny`, `onMain` — defined in `_meta.note`
+  (an array: the first entry is the schema, the rest are history notes; a version may have more than one).
+- None of `out`, `throws`, `throwsAny`, `throwsQualified` — a `void` function (e.g. `validate*`) that must **not** throw.
 
 ## Rules
 

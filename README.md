@@ -36,11 +36,12 @@ ported too:
   then the App's slug and the secret's name; urn-lib-js#40). `hrn:secret:<root>:app`
   is still the flat secret named `app`. Two parts, four or more parts, and any other
   marker (`APP`, `memory`, `org`, `agent`, `user`) are refused, and the App shape
-  never sits under a reserved root (`server`, `platform`). The #679 `::` spelling
+  never sits under a reserved root (`server`, `platform`, matched in any case). The #679 `::` spelling
   `<root>::<app|memory>:<slug>::<name>` is refused by `parseUrn`, never normalized.
   Build with `composeAppSecretUrnV2`; `parseSecretUrnV2` says whose it is
   (`{ownerKind: 'root', root, name}` or `{ownerKind: 'app', root, appSlug, name}`),
-  so consumers never re-derive the arity rule.
+  so consumers never re-derive the arity rule. A well-formed URN of another type
+  is refused as `wrong-type`.
 - **apprun** — `hrn:apprun:<root>:<app>:<run-id>` (fixed arity).
 - **noderev** — `hrn:noderev:<root>:<mem>:<loc...>:<rev>`, **end-anchored** (last
   atom is the revision id); decompose with `parseNodeRevUrnV2`.
@@ -61,8 +62,10 @@ round-trips. A fragment on a v2-**only** parent (`apprun`, `worker`) has no v1
 type equivalent and keeps its `unknown-type` error; reach for `parseUrnV2` when
 you need the parent type and fragment as separate fields.
 
-Typed helpers: `composeSecretUrnV2`, `composeAppSecretUrnV2`, `parseSecretUrnV2`, `composeAppRunUrnV2`, `composeNodeRevUrnV2`,
-`composeDataFragmentV2`, and `parseNodeRevUrnV2`.
+Typed helpers: `composeSecretUrnV2`, `composeAppSecretUrnV2`, `parseSecretUrnV2`, `composeAppRunUrnV2`,
+`composeWorkerUrnV2`, `composeTickerUrnV2`, `composeAgentTaskUrnV2`, `composeAppEventUrnV2`, `composeGrantUrnV2`,
+`composeAppKeyUrnV2`, `composeEventCodeUrnV2`, `composeNodeRevUrnV2`, `composeDataFragmentV2`, and
+`parseNodeRevUrnV2`.
 
 Not yet ported (later increments, gated by the same corpus): legacy chain→flat
 **normalization** + the stored alias map (hadron-server#697) and the unified
@@ -145,7 +148,8 @@ try {
 `fixtures/corpus.json` is the source of truth for behavior. Each case is
 `{ fn, in: [args], out?, throws? }` — `out` is the expected return, `throws` is
 the expected `UrnParseError.reason`, and neither means a `void` call that must
-not throw. `test/corpus.test.ts` runs every case against this implementation;
+not throw (the other fields are defined in the corpus's `_meta.note`).
+`test/corpus.test.ts` runs every case against this implementation;
 `urn-lib-go` runs the identical file. **Add behavior by adding a corpus case,
 not by editing a test in one language.**
 
@@ -213,16 +217,17 @@ hadron-server#4528). It has exactly two segments after the root, like
 `hrn:grant`, with the App slug as the container and the key's id as the leaf.
 Use `composeAppKeyUrnV2` with the key's id. It parses through `parseUrnV2`,
 renders its own display badge, normalizes a legacy `urn:` prefix to `hrn:`,
-and refuses a `#data` fragment. The key id is one ordinary URN atom
-(letters/digits, dots, underscores and hyphens, at most 64 characters); the
-server's Prisma default is a cuid and its client extension mints its own ids,
-so more than one shape exists and the library matches no id format — the atom
-rule only. The leaf is never the key's label (free text, renameable) and never
-its preview or hash (derived from the secret); the URN is computed, not
-stored, so renaming the App re-addresses every key. It is v2-only: `parseUrn`
-rejects it with `unknown-type`. The word `appkey` was already in the v2 type
-list before this library release (reserved), so what this change adds is the
-arity rule, the typed composer and the display badge.
+and refuses a `#data` fragment. The key id is one ordinary URN atom under the
+shared atom rule (see `validateAtomShape`); the server's Prisma default is a
+cuid and its client extension mints its own ids, so more than one shape exists
+and the library matches no id format. The leaf is never the key's label (free
+text, renameable) and never its preview or hash (derived from the secret). The
+URN is computed, not stored: renaming the App re-addresses every key (old
+spellings keep resolving through the App's rename alias, `cor:urn:030:01`), so
+persist the **key id**, not the URN string. It is v2-only: `parseUrn` rejects
+it with `unknown-type`. The word `appkey` was already in the v2 type list before
+this library release (reserved), so what this change adds is the arity rule,
+the typed composer and the display badge.
 
 ## Root registration policy
 

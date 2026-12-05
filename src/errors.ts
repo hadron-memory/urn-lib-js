@@ -21,6 +21,7 @@ export type UrnParseErrorReason =
   | 'root-id-shaped' // a NEW org root or user handle matches the platform's ID lookup shape
   | 'handle-has-dot' // a NEW user handle contains a dot (handles are dot-free; #692 registration policy)
   | 'empty-derived-slug' // a display name slugified to nothing usable (#574)
+  | 'wrong-type' // a typed parser was given a well-formed URN of another type (urn-lib-go#27)
   | 'federation-not-supported'; // a complete URN followed by `@<instance>`: federation is reserved, not built (#27)
 
 // Ported verbatim from hadron-server src/lib/urn.ts so error messages are
@@ -62,6 +63,8 @@ function messageFor(input: string, reason: UrnParseErrorReason, offending?: stri
       return `User handle${cite} must not contain a "." — new handles remain dot-free under the registration policy.`;
     case 'federation-not-supported':
       return `URN "${input}" names another server${cite}. The "<urn>@<instance>" form is reserved for federation, which this server does not support yet; refer to the entity on its own server, or drop the "@<instance>" suffix if it is meant to be local.`;
+    case 'wrong-type':
+      return `URN "${input}" is well formed but names another type than the one this parser reads.`;
     case 'empty-derived-slug':
       return `Cannot derive a URN slug from "${input}" — it has no letters or digits. Choose a name with at least one alphanumeric character.`;
   }

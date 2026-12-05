@@ -55,9 +55,9 @@ export class UrnNotQualifiedError extends Error {
     const fixHint = expectedType
       ? `Expected a ${expectedType} URN with at least ${MIN_SEGMENTS_HINT[expectedType]}.${expectedType === 'org' || expectedType === 'user' ? '' : V1_STILL_ACCEPTED}`
       : `Use the canonical form "hrn:<type>:<root>[:<segment>...]", for example "hrn:mem:acme.com:mmdata" — the owner root is mandatory at the API boundary.${V1_STILL_ACCEPTED}`;
-    // A federated `<urn>@<instance>` (#27) is not a qualification gap: say what it is.
+    // A federated `<urn>@<instance>` (#27) keeps the gate's framing and says what it is (#53).
     super(cause?.reason === 'federation-not-supported'
-      ? cause.message
+      ? `URN "${offendingValue}" is not fully qualified: ${cause.message}`
       : `URN "${offendingValue}" is not fully qualified. ${fixHint}`);
     this.name = 'UrnNotQualifiedError';
     this.offendingValue = offendingValue;
@@ -73,10 +73,12 @@ export class UrnNotQualifiedError extends Error {
  * A bare input (no `hrn:`/`urn:` prefix, which this gate accepts) is judged as
  * the expected type: `<root>::<mem>::<loc>@other.example` for a node is
  * `hrn:node:<root>::<mem>::<loc>@other.example`.
+ * A flat bare memory takes the v2 type word `mem`, the only one parseUrn reads flat (urn-lib-go#37).
  */
 function federationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
   if (!input.includes('@')) return null;
-  const candidate = hasSchemePrefix(input) ? input : `hrn:${expectedType}:${input}`;
+  const typeWord = expectedType === 'memory' && !input.includes('::') ? 'mem' : expectedType;
+  const candidate = hasSchemePrefix(input) ? input : `hrn:${typeWord}:${input}`;
   try {
     parseUrn(candidate);
   } catch (err) {

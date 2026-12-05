@@ -98,9 +98,8 @@ describe('conformance corpus (v1 parity)', () => {
           throw new Error('expected UrnNotQualifiedError, but no error was thrown');
         } catch (err) {
           expect(err, 'thrown value should be a UrnNotQualifiedError').toBeInstanceOf(UrnNotQualifiedError);
-          if (c.parseCause !== undefined) {
-            expect((err as UrnNotQualifiedError).parseCause?.reason).toBe(c.parseCause);
-          }
+          // Stated: the cause carries that reason. Not stated: there is no cause (urn-lib-go#37).
+          expect((err as UrnNotQualifiedError).parseCause?.reason).toBe(c.parseCause);
         }
         return;
       }
