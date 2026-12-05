@@ -7950,6 +7950,16 @@
       "onMain": "green"
     },
     {
+      "fn": "assertFullyQualifiedUrn",
+      "in": [
+        "hrn:user:@jo.example@other.example",
+        "user"
+      ],
+      "throwsQualified": true,
+      "parseCause": "federation-not-supported",
+      "onMain": "green"
+    },
+    {
       "fn": "parseUrn",
       "in": [
         "hrn:memory:acme.com:slug@a.example@a.example"

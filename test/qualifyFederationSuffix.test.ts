@@ -29,7 +29,7 @@ describe('stacked suffixes', () => {
     }
   });
 
-  // About 1 MB. The bound is loose; the point is a typed refusal in one pass.
+  // The bound is loose; the point is a typed refusal in one pass.
   it('stays bounded for a long chain, at the gate and in both parsers', () => {
     const suffixes = '@a.example'.repeat(100_000);
     const start = performance.now();

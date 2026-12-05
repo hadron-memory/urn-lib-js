@@ -345,11 +345,24 @@ export function parseUrn(input: string): ParsedUrn {
       if (v2) return v2;
       // Before the fragment check: in `<urn>#data@<instance>` the fragment is
       // part of the URN, and the suffix is what is wrong with it (#27).
-      const federationErr = federationSuffixFailure(input, parseUrn);
+      // The text before the `@` is judged without federation detection: one suffix
+      // is all the grammar allows.
+      const federationErr = federationSuffixFailure(input, parseUrnNoFederation);
       if (federationErr) throw federationErr;
       const fragmentErr = fragmentOnlyFailure(input);
       if (fragmentErr) throw fragmentErr;
     }
+    throw err;
+  }
+}
+
+/** What `parseUrn` accepts, with neither the federation nor the fragment diagnosis around it. */
+function parseUrnNoFederation(input: string): ParsedUrn {
+  try {
+    return parseUrnV1(input);
+  } catch (err) {
+    const v2 = err instanceof UrnParseError ? tryParseFlatV2(input) : null;
+    if (v2) return v2;
     throw err;
   }
 }

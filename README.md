@@ -301,7 +301,8 @@ passes a federated URN as local and a decomposer never reports
 expected type. The gate also refuses, with the same cause, when it would itself
 accept the text before the last `@` for the expected type and the suffix is a
 dotted hostname, even where `parseUrn` refuses that text (for example
-`@holger:notes@other.example`). A suffix that is not a hostname keeps the answer
+`@holger:notes@other.example`). The grammar allows one suffix: an input
+with stacked suffixes is refused with no `parseCause`. A suffix that is not a hostname keeps the answer
 it had before:
 
 ```ts
