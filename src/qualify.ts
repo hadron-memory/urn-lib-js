@@ -6,7 +6,7 @@ import { UrnParseError } from './errors.js';
 import { hasSchemePrefix } from './scheme.js';
 import { V2_FRAGMENTS, FRAGMENT_PARENT_TYPES } from './v2.js';
 import { parseUrn } from './parser.js';
-import { federationSuffixFailure } from './federation.js';
+import { isInstance } from './federation.js';
 
 export type ExpectedUrnType =
   | 'org' | 'memory' | 'agent' | 'app' | 'node' | 'edge' | 'user' | 'secret';
@@ -91,18 +91,43 @@ function parserFederationRefusal(input: string, expectedType: ExpectedUrnType): 
 /**
  * `parseUrn` refuses some spellings this gate accepts (a two-atom `hrn:memory:`,
  * a bare `@<handle>` owner), so its verdict alone let `<urn>@<instance>` pass as
- * local (#60). Judge the text before the last `@` by the gate's own acceptance
- * too: if the gate takes it for `expectedType`, the input names another server.
+ * local (#60). The rule: refuse when the gate would accept the text before the
+ * last `@`. With stacked suffixes that text is judged the same way, so the answer
+ * is built up from the innermost one. Done in one pass, never by re-entering the
+ * gate: the input is caller-controlled.
  */
-function shapeFederationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
-  return federationSuffixFailure(input, (core) => {
-    try {
-      assertFullyQualifiedUrn(core, expectedType);
-    } catch (err) {
-      if (!(err instanceof UrnNotQualifiedError)) throw err;
-      throw new UrnParseError(core, 'malformed-grammar');
-    }
-  });
+function suffixFederationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
+  let end = input.length;
+  let first = -1;
+  let last = -1;
+  let count = 0;
+  for (;;) {
+    const at = input.lastIndexOf('@', end - 1);
+    if (at <= 0 || !isInstance(input.slice(at + 1, end))) break;
+    if (count === 0) last = at;
+    first = end;
+    end = at;
+    count++;
+  }
+  if (count === 0) return null;
+  // `accepted` is the gate's answer for the text with no suffix, then with one,
+  // two, ... A suffix adds no `:`, so every suffixed text has the shape of the first.
+  let accepted = hasQualifiedShape(input.slice(0, end), expectedType);
+  if (count > 1) {
+    const suffixedShape = hasQualifiedShape(input.slice(0, first), expectedType);
+    for (let i = 1; i < count; i++) accepted = suffixedShape && !accepted;
+  }
+  return accepted ? new UrnParseError(input, 'federation-not-supported', input.slice(last)) : null;
+}
+
+function hasQualifiedShape(input: string, expectedType: ExpectedUrnType): boolean {
+  try {
+    assertQualifiedShape(input, expectedType);
+    return true;
+  } catch (err) {
+    if (!(err instanceof UrnNotQualifiedError)) throw err;
+    return false;
+  }
 }
 
 const QUAL_PREFIX_RE = /^(?:hrn|urn):([a-z][a-z0-9-]*):(.+)$/;
@@ -121,9 +146,14 @@ export function assertFullyQualifiedUrn(input: string, expectedType: ExpectedUrn
   // decomposers would report `loc@other.example` as the loc). Refuse it here,
   // with the federation refusal as `parseCause`, before any shape rule.
   const federation = parserFederationRefusal(input, expectedType)
-    ?? shapeFederationRefusal(input, expectedType);
+    ?? suffixFederationRefusal(input, expectedType);
   if (federation) throw new UrnNotQualifiedError(input, federation, expectedType);
 
+  assertQualifiedShape(input, expectedType);
+}
+
+/** The shape rules alone, with no federation check. */
+function assertQualifiedShape(input: string, expectedType: ExpectedUrnType): void {
   let path = input;
   let prefixType: string | null = null;
   const prefixMatch = input.match(QUAL_PREFIX_RE);
