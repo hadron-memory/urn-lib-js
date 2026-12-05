@@ -6,6 +6,7 @@ import { UrnParseError } from './errors.js';
 import { hasSchemePrefix } from './scheme.js';
 import { V2_FRAGMENTS, FRAGMENT_PARENT_TYPES } from './v2.js';
 import { parseUrn } from './parser.js';
+import { federationSuffixFailure } from './federation.js';
 
 export type ExpectedUrnType =
   | 'org' | 'memory' | 'agent' | 'app' | 'node' | 'edge' | 'user' | 'secret';
@@ -67,15 +68,13 @@ export class UrnNotQualifiedError extends Error {
 }
 
 /**
- * The `federation-not-supported` refusal `parseUrn` gives `input`, or null. Only
- * `parseUrn`'s own verdict counts, so an input `parseUrn` accepts, or refuses
- * for any other reason, keeps exactly the qualification answer it had before.
+ * The `federation-not-supported` refusal `parseUrn` gives `input`, or null.
  * A bare input (no `hrn:`/`urn:` prefix, which this gate accepts) is judged as
  * the expected type: `<root>::<mem>::<loc>@other.example` for a node is
  * `hrn:node:<root>::<mem>::<loc>@other.example`.
  * A flat bare memory takes the v2 type word `mem`, the only one parseUrn reads flat (urn-lib-go#37).
  */
-function federationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
+function parserFederationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
   if (!input.includes('@')) return null;
   const typeWord = expectedType === 'memory' && !input.includes('::') ? 'mem' : expectedType;
   const candidate = hasSchemePrefix(input) ? input : `hrn:${typeWord}:${input}`;
@@ -87,6 +86,23 @@ function federationRefusal(input: string, expectedType: ExpectedUrnType): UrnPar
     return candidate === input ? err : new UrnParseError(input, err.reason, err.offendingSegment);
   }
   return null;
+}
+
+/**
+ * `parseUrn` refuses some spellings this gate accepts (a two-atom `hrn:memory:`,
+ * a bare `@<handle>` owner), so its verdict alone let `<urn>@<instance>` pass as
+ * local (#60). Judge the text before the last `@` by the gate's own acceptance
+ * too: if the gate takes it for `expectedType`, the input names another server.
+ */
+function shapeFederationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
+  return federationSuffixFailure(input, (core) => {
+    try {
+      assertFullyQualifiedUrn(core, expectedType);
+    } catch (err) {
+      if (!(err instanceof UrnNotQualifiedError)) throw err;
+      throw new UrnParseError(core, 'malformed-grammar');
+    }
+  });
 }
 
 const QUAL_PREFIX_RE = /^(?:hrn|urn):([a-z][a-z0-9-]*):(.+)$/;
@@ -104,7 +120,8 @@ export function assertFullyQualifiedUrn(input: string, expectedType: ExpectedUrn
   // charset, so on its own it would pass a federated URN as local (and the
   // decomposers would report `loc@other.example` as the loc). Refuse it here,
   // with the federation refusal as `parseCause`, before any shape rule.
-  const federation = federationRefusal(input, expectedType);
+  const federation = parserFederationRefusal(input, expectedType)
+    ?? shapeFederationRefusal(input, expectedType);
   if (federation) throw new UrnNotQualifiedError(input, federation, expectedType);
 
   let path = input;

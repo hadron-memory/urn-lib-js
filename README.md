@@ -298,8 +298,11 @@ The boundary gate refuses the same inputs. `assertFullyQualifiedUrn`, and
 whose `parseCause` is the `federation-not-supported` refusal, so a gate never
 passes a federated URN as local and a decomposer never reports
 `loc@other.example` as a loc. A bare input (no `hrn:` prefix) is judged as the
-expected type. Only `parseUrn`'s own federation verdict counts there, so every
-other input keeps the qualification answer it had before:
+expected type. The gate also refuses, with the same cause, when it would itself
+accept the text before the last `@` for the expected type and the suffix is a
+dotted hostname, even where `parseUrn` refuses that text (for example
+`@holger:notes@other.example`). A suffix that is not a hostname keeps the answer
+it had before:
 
 ```ts
 assertFullyQualifiedUrn('hrn:node:acme.com:mem:loc@other.example', 'node');

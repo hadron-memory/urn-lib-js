@@ -27,8 +27,9 @@ const INSTANCE_RE = new RegExp(`^${LABEL}(?:\\.${LABEL})+$`);
  * broken for another reason (its original error then stands): the suffix is not
  * a hostname, or the text before it is not a URN `parse` accepts.
  *
- * Only ever called on an input `parse` has already refused, so no accepted input
- * changes; `core` is strictly shorter than `input`, so a `parse` that calls back
+ * The parsers call this only on an input they have already refused; the boundary
+ * gate also calls it on one its shape check would accept (#60).
+ * `core` is strictly shorter than `input`, so a `parse` that calls back
  * into this check terminates.
  */
 export function federationSuffixFailure(input: string, parse: (core: string) => unknown): UrnParseError | null {
