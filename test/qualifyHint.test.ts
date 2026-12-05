@@ -3,7 +3,7 @@
 // qualify_hint_test.go carries the same ones): change both together.
 
 import { describe, it, expect } from 'vitest';
-import { assertFullyQualifiedUrn, UrnNotQualifiedError, type ExpectedUrnType } from '../src/index.js';
+import { assertFullyQualifiedUrn, parseUrn, UrnNotQualifiedError, type ExpectedUrnType } from '../src/index.js';
 
 const V1_NOTE = ' The v1 double-colon form is still accepted on input.';
 
@@ -39,14 +39,12 @@ describe('UrnNotQualifiedError hint text (#25)', () => {
     it(`${kind}: names the v2 form, no double-colon, message is the contract text`, () => {
       const got = messageOf(input, kind);
       expect(got).toBe(message);
-      expect(got).not.toContain('::');
     });
   }
 
   it('the no-expectedType fallback names the v2 form and has no double-colon', () => {
     const got = messageOf('x');
     expect(got).toBe(FALLBACK);
-    expect(got).not.toContain('::');
   });
 
   it('says v1 is still accepted on input, for every kind that used to hint it', () => {
@@ -60,8 +58,35 @@ describe('UrnNotQualifiedError hint text (#25)', () => {
     expect(messageOf(CASES.edge[0], 'edge')).toContain('"hrn:edge:acme.com:mmdata:');
   });
 
-  it('the v1 form is still accepted: the hint does not refuse what the gate takes', () => {
-    expect(() => assertFullyQualifiedUrn('acme.com::mmdata::review:sort-imports', 'node')).not.toThrow();
-    expect(() => assertFullyQualifiedUrn('acme.com::mmdata', 'memory')).not.toThrow();
+  // The examples the hints advertise are what the gate accepts: every v2 example, the App-secret spelling, and the v1
+  // form of each kind that says v1 is still accepted. A hint that taught a refused form would be worse than the old one.
+  it('every advertised v2 example is accepted by the gate and parses', () => {
+    const v2: [ExpectedUrnType, string][] = [
+      ['org', 'acme.com'],
+      ['memory', 'hrn:mem:acme.com:mmdata'],
+      ['agent', 'hrn:agent:acme.com:coding-agent'],
+      ['app', 'hrn:app:acme.com:dev-app'],
+      ['node', 'hrn:node:acme.com:mmdata:review:sort-imports'],
+      ['edge', 'hrn:edge:acme.com:mmdata:intro:next'],
+      ['user', 'holger'],
+      ['secret', 'hrn:secret:acme.com:stripe-key'],
+      ['secret', 'hrn:secret:acme.com:app:dev-app:stripe-key'],
+    ];
+    for (const [kind, u] of v2) {
+      expect(() => assertFullyQualifiedUrn(u, kind), `${kind} ${u}`).not.toThrow();
+      if (u.startsWith('hrn:')) expect(() => parseUrn(u), `parse ${u}`).not.toThrow();
+    }
+  });
+
+  it('the v1 form is accepted for every kind whose hint says so', () => {
+    const v1: [ExpectedUrnType, string][] = [
+      ['memory', 'acme.com::mmdata'],
+      ['agent', 'acme.com::coding-agent'],
+      ['app', 'acme.com::dev-app'],
+      ['node', 'acme.com::mmdata::review:sort-imports'],
+      ['edge', 'acme.com::mmdata::intro:next'],
+      ['secret', 'acme.com::stripe-key'],
+    ];
+    for (const [kind, u] of v1) expect(() => assertFullyQualifiedUrn(u, kind), `${kind} ${u}`).not.toThrow();
   });
 });
