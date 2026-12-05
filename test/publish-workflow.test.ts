@@ -137,11 +137,14 @@ describe('publish workflow', () => {
     // --tag is refused when a HIGHER stable version is already published (npm's
     // criterion is the highest published version, not dist-tags.latest);
     // `view ... versions --json` lists the published versions and fails when
-    // the registry is unreachable or the package has none.
+    // the registry is unreachable or the package has none; `view ...
+    // dist-tags.latest --json` answers its own, independent `latest` (default:
+    // the highest version), so a workflow that read the wrong field is seen.
+    // Any other field fails the view, and every view is logged.
     const run = (
       version: string,
-      reg: { versions: string[]; unreachable?: boolean; rejectAll?: boolean },
-    ): { status: number | null; log: string } => {
+      reg: { versions: string[]; latest?: string; unreachable?: boolean; rejectAll?: boolean; transient?: boolean },
+    ): { status: number | null; log: string; views: string } => {
       const dir = mkdtempSync(join(tmpdir(), 'publish-step-'));
       mkdirSync(join(dir, 'bin'));
       mkdirSync(join(dir, 'pkg'));
@@ -149,17 +152,27 @@ describe('publish workflow', () => {
       writeFileSync(join(dir, 'src', 'package', 'package.json'), JSON.stringify({ version }));
       spawnSync('tar', ['-czf', join(dir, 'pkg', 'x.tgz'), '-C', join(dir, 'src'), 'package']);
       const published = JSON.stringify(reg.versions);
+      const latest = JSON.stringify(
+        reg.latest ?? [...reg.versions].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).pop() ?? '',
+      );
       writeFileSync(
         join(dir, 'bin', 'npm'),
         `#!/usr/bin/env bash
 if [ "$1" = view ]; then
-  ${reg.unreachable || reg.versions.length === 0 ? 'exit 1' : `echo '${published}'`}
+  echo "$@" >> "${dir}/view.log"
+  ${reg.unreachable || reg.versions.length === 0 ? 'exit 1' : ''}
+  case "$3" in
+    versions) echo '${published}';;
+    dist-tags.latest) echo '${latest}';;
+    *) exit 1;;
+  esac
   exit 0
 fi
 echo "$@" >> "${dir}/publish.log"
 last="\${@: -1}"
 case "$last" in ./*|/*) ;; *) exit 128;; esac
 ${reg.rejectAll ? 'exit 1' : ''}
+${reg.transient ? `if [ ! -e "${dir}/failed-once" ]; then touch "${dir}/failed-once"; exit 1; fi` : ''}
 case "$*" in *--tag*) exit 0;; esac
 top=$(printf '%s\\n' ${[...reg.versions, version].join(' ')} | sort -V | tail -n1)
 [ "$top" = "${version}" ] && exit 0
@@ -173,7 +186,8 @@ exit 1
         env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` },
       });
       const log = existsSync(join(dir, 'publish.log')) ? readFileSync(join(dir, 'publish.log'), 'utf8').trim() : '';
-      return { status: r.status, log };
+      const views = existsSync(join(dir, 'view.log')) ? readFileSync(join(dir, 'view.log'), 'utf8').trim() : '';
+      return { status: r.status, log, views };
     };
     const plain = 'publish --ignore-scripts ./pkg/x.tgz';
     const tagged = 'publish --ignore-scripts --tag older-than-latest ./pkg/x.tgz';
@@ -203,6 +217,31 @@ exit 1
       const r = run('0.0.26', { versions: ['0.0.25', '0.0.27'] });
       expect(r.status).toBe(0);
       expect(r.log).toContain(tagged);
+    });
+    it('reads the published versions, not dist-tags.latest, to decide on the retry', () => {
+      // latest says 0.0.25 (below the target) while 0.0.27 is published under
+      // another tag. Reading `latest` would see nothing higher and fail the job;
+      // reading `versions` retries under the tag.
+      const r = run('0.0.26', { versions: ['0.0.25', '0.0.27'], latest: '0.0.25' });
+      expect(r.status).toBe(0);
+      expect(r.log.split('\n')).toEqual([plain, tagged]);
+      expect(r.views).toMatch(/versions/);
+      expect(r.views).not.toMatch(/dist-tags/);
+    });
+    it('does not retry on a high latest alone: only a published higher version counts', () => {
+      // A `latest` of 0.0.99 with no such version in the list must not trigger the tagged publish.
+      const r = run('0.0.26', { versions: ['0.0.1'], latest: '0.0.99', rejectAll: true });
+      expect(r.status).not.toBe(0);
+      expect(r.log).toBe(plain);
+    });
+    it('retries once under the tag after a transient first failure, and succeeds', () => {
+      // The first publish fails for a reason that is not the version order; a
+      // higher stable version is published and this one is not, so the tagged
+      // retry runs and the job exits 0. It is the retry's own success or failure
+      // that decides the job.
+      const r = run('0.0.26', { versions: ['0.0.25', '0.0.27'], transient: true });
+      expect(r.status).toBe(0);
+      expect(r.log.split('\n')).toEqual([plain, tagged]);
     });
     it('fails, without retrying, when the refusal is not an older version', () => {
       const r = run('0.0.26', { versions: ['0.0.1'], rejectAll: true });
