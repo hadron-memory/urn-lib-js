@@ -17,16 +17,21 @@ const MIN_HIERARCHY_SEGMENTS: Record<ExpectedUrnType, number> = {
   secret: 2,
 };
 
+// Hints name the v2 grammar the platform emits (cor:urn:010:01); a node or edge example keeps its typed prefix because a
+// bare v2 node URN is ambiguous. org and user have no hierarchy and carry no v1 note. urn-lib-go carries the same text.
 const MIN_SEGMENTS_HINT: Record<ExpectedUrnType, string> = {
   org: '1 hierarchy segment (e.g., "acme.com")',
-  memory: '2 hierarchy segments (org::memory, e.g., "acme.com::mmdata")',
-  agent: '2 hierarchy segments (org::agent-slug, e.g., "acme.com::coding-agent")',
-  app: '2 hierarchy segments (org::app-slug, e.g., "acme.com::dev-app")',
-  node: '3 hierarchy segments (org::memory::loc, e.g., "acme.com::mmdata::review:sort-imports")',
-  edge: '3 hierarchy segments (org::memory::loc, e.g., "acme.com::mmdata::intro:next")',
+  memory: '2 hierarchy segments (org:memory, e.g., "hrn:mem:acme.com:mmdata")',
+  agent: '2 hierarchy segments (org:agent-slug, e.g., "hrn:agent:acme.com:coding-agent")',
+  app: '2 hierarchy segments (org:app-slug, e.g., "hrn:app:acme.com:dev-app")',
+  node: '3 hierarchy segments (org:memory:loc, e.g., "hrn:node:acme.com:mmdata:review:sort-imports")',
+  edge: '3 hierarchy segments (org:memory:loc, e.g., "hrn:edge:acme.com:mmdata:intro:next")',
   user: '1 hierarchy segment (the handle, e.g., "holger")',
-  secret: '2 hierarchy segments (owner root :: name, e.g., "acme.com::stripe-key")',
+  secret: '2 hierarchy segments (owner root:name, e.g., "hrn:secret:acme.com:stripe-key"); an App secret is spelled hrn:secret:<root>:app:<app-slug>:<name>',
 };
+
+/** Said after every hint that is not for org or user, so the v2 example does not read as a refusal of v1 input. */
+const V1_STILL_ACCEPTED = ' The v1 double-colon form is still accepted on input.';
 
 /** Node-role types that alias for `node` at the qualification boundary (D11 cat 2). */
 const NODE_ROLE_ALIASES: ReadonlySet<string> = new Set<string>([
@@ -48,8 +53,8 @@ export class UrnNotQualifiedError extends Error {
 
   constructor(offendingValue: string, cause?: UrnParseError, expectedType?: ExpectedUrnType) {
     const fixHint = expectedType
-      ? `Expected a ${expectedType} URN with at least ${MIN_SEGMENTS_HINT[expectedType]}.`
-      : 'Use the canonical form "<org>::<memory>[::path]" — org and memory slugs are mandatory at the API boundary.';
+      ? `Expected a ${expectedType} URN with at least ${MIN_SEGMENTS_HINT[expectedType]}.${expectedType === 'org' || expectedType === 'user' ? '' : V1_STILL_ACCEPTED}`
+      : `Use the canonical form "hrn:<type>:<root>[:<segment>...]", for example "hrn:mem:acme.com:mmdata" — the owner root is mandatory at the API boundary.${V1_STILL_ACCEPTED}`;
     // A federated `<urn>@<instance>` (#27) is not a qualification gap: say what it is.
     super(cause?.reason === 'federation-not-supported'
       ? cause.message
