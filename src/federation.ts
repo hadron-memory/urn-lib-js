@@ -28,8 +28,7 @@ const INSTANCE_RE = new RegExp(`^${LABEL}(?:\\.${LABEL})+$`);
  * a hostname, or the text before it is not a URN `parse` accepts.
  *
  * Only ever called on an input `parse` has already refused, so no accepted input
- * changes; `core` is strictly shorter than `input`, so a `parse` that calls back
- * into this check terminates.
+ * changes. `parse` must not call back into this check.
  */
 /** Whether the text after an `@` is a dotted hostname, the only suffix that names an instance. */
 export function isInstance(suffix: string): boolean {

@@ -88,36 +88,31 @@ function parserFederationRefusal(input: string, expectedType: ExpectedUrnType): 
   return null;
 }
 
+/** An `@` straight after the type word is the `@<handle>` owner sigil, not a suffix (nor is a leading one). */
+const BEFORE_SIGIL_RE = /^(?:hrn|urn):[a-z][a-z0-9-]*:$/;
+
+/** The index of the `@` of a trailing `@<instance>` suffix, or -1. */
+function suffixStart(input: string): number {
+  const at = input.lastIndexOf('@');
+  if (at <= 0 || !isInstance(input.slice(at + 1))) return -1;
+  return BEFORE_SIGIL_RE.test(input.slice(0, at)) ? -1 : at;
+}
+
 /**
  * `parseUrn` refuses some spellings this gate accepts (a two-atom `hrn:memory:`,
  * a bare `@<handle>` owner), so its verdict alone let `<urn>@<instance>` pass as
  * local (#60). The rule: refuse when the gate would accept the text before the
- * last `@`. With stacked suffixes that text is judged the same way, so the answer
- * is built up from the innermost one. Done in one pass, never by re-entering the
- * gate: the input is caller-controlled.
+ * last `@`. The grammar allows one suffix, so a text that itself ends in one is
+ * refused outright, with no federation cause.
  */
 function suffixFederationRefusal(input: string, expectedType: ExpectedUrnType): UrnParseError | null {
-  let end = input.length;
-  let first = -1;
-  let last = -1;
-  let count = 0;
-  for (;;) {
-    const at = input.lastIndexOf('@', end - 1);
-    if (at <= 0 || !isInstance(input.slice(at + 1, end))) break;
-    if (count === 0) last = at;
-    first = end;
-    end = at;
-    count++;
-  }
-  if (count === 0) return null;
-  // `accepted` is the gate's answer for the text with no suffix, then with one,
-  // two, ... A suffix adds no `:`, so every suffixed text has the shape of the first.
-  let accepted = hasQualifiedShape(input.slice(0, end), expectedType);
-  if (count > 1) {
-    const suffixedShape = hasQualifiedShape(input.slice(0, first), expectedType);
-    for (let i = 1; i < count; i++) accepted = suffixedShape && !accepted;
-  }
-  return accepted ? new UrnParseError(input, 'federation-not-supported', input.slice(last)) : null;
+  const at = suffixStart(input);
+  if (at === -1) return null;
+  const core = input.slice(0, at);
+  if (suffixStart(core) !== -1) throw new UrnNotQualifiedError(input, undefined, expectedType);
+  return hasQualifiedShape(core, expectedType)
+    ? new UrnParseError(input, 'federation-not-supported', input.slice(at))
+    : null;
 }
 
 function hasQualifiedShape(input: string, expectedType: ExpectedUrnType): boolean {
