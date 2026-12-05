@@ -7567,7 +7567,7 @@
         "hrn:secret:acme.com::app:internal-ops::stripe-key::x"
       ],
       "throws": "invalid-segment-shape",
-      "offendingSegment": "app",
+      "offendingSegment": "app:internal-ops",
       "onMain": "red"
     },
     {

@@ -266,11 +266,13 @@ export type ParsedSecretUrnV2 =
 
 /**
  * Parse a v2 `secret` URN and say whose it is: `root` (org or user root, flat `<root>:<name>`) or `app`
- * (`<root>:app:<app-slug>:<name>`). Throws `UrnParseError` for anything `parseUrnV2` refuses or a non-secret type.
+ * (`<root>:app:<app-slug>:<name>`). Throws `UrnParseError` for anything `parseUrnV2` refuses, and with reason
+ * `wrong-type` for a well-formed URN of another type.
  */
 export function parseSecretUrnV2(input: string): ParsedSecretUrnV2 {
   const p = parseUrnV2(input);
-  if (p.type !== 'secret' || p.fragment !== undefined) throw new UrnParseError(input, 'invalid-segment-shape');
+  // No fragment check: parseUrnV2 already refuses a fragment on a secret.
+  if (p.type !== 'secret') throw new UrnParseError(input, 'wrong-type');
   if (p.segments.length === 1) return { scheme: 'hrn', type: 'secret', ownerKind: 'root', root: p.root, name: p.segments[0]! };
   return { scheme: 'hrn', type: 'secret', ownerKind: 'app', root: p.root, appSlug: p.segments[1]!, name: p.segments[2]! };
 }
